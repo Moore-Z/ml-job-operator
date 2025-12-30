@@ -1,0 +1,158 @@
+# Local Development Makefile for ML Job Operator
+# This file provides convenient commands for local development
+
+.PHONY: help setup build run test clean docker-local install-local
+
+# Default target
+help:
+	@echo "ML Job Operator - Local Development Commands"
+	@echo ""
+	@echo "Setup & Installation:"
+	@echo "  make setup          - Install all dependencies and tools"
+	@echo "  make install-local  - Install CRDs to local cluster"
+	@echo ""
+	@echo "Development:"
+	@echo "  make build          - Build the controller binary"
+	@echo "  make run            - Run controller locally against K8s cluster"
+	@echo "  make test           - Run unit tests"
+	@echo "  make lint           - Run linters (golangci-lint)"
+	@echo ""
+	@echo "Code Generation:"
+	@echo "  make generate       - Generate deepcopy code"
+	@echo "  make manifests      - Generate CRD manifests"
+	@echo "  make all-gen        - Run both generate and manifests"
+	@echo ""
+	@echo "Docker:"
+	@echo "  make docker-local   - Build Docker image locally"
+	@echo "  make kind-setup     - Create local kind cluster with GPU simulation"
+	@echo ""
+	@echo "Deployment:"
+	@echo "  make deploy-local   - Deploy to local cluster"
+	@echo "  make undeploy-local - Remove from local cluster"
+	@echo ""
+	@echo "Examples:"
+	@echo "  make create-example - Create example training job"
+	@echo "  make watch-example  - Watch example job status"
+	@echo ""
+	@echo "Cleanup:"
+	@echo "  make clean          - Clean build artifacts"
+	@echo "  make clean-all      - Clean everything including cluster resources"
+
+# Setup development environment
+setup:
+	@echo "Installing Go dependencies..."
+	go mod download
+	go mod tidy
+	@echo "Installing controller-gen..."
+	go install sigs.k8s.io/controller-tools/cmd/controller-gen@latest
+	@echo "Installing golangci-lint..."
+	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin
+	@echo "Setup complete!"
+
+# Build the controller binary
+build:
+	@echo "Building controller binary..."
+	mkdir -p bin
+	go build -o bin/manager cmd/main.go
+	@echo "Binary built: bin/manager"
+
+# Run controller locally
+run: generate manifests
+	@echo "Running controller locally..."
+	go run cmd/main.go
+
+# Run tests
+test:
+	@echo "Running unit tests..."
+	go test ./... -v -coverprofile=coverage.out
+	go tool cover -html=coverage.out -o coverage.html
+	@echo "Coverage report: coverage.html"
+
+# Run linter
+lint:
+	@echo "Running golangci-lint..."
+	golangci-lint run ./...
+
+# Generate code
+generate:
+	@echo "Generating deepcopy code..."
+	go generate ./...
+	controller-gen object:headerFile="hack/boilerplate.go.txt" paths="./..."
+
+# Generate manifests
+manifests:
+	@echo "Generating CRD manifests..."
+	controller-gen rbac:roleName=manager-role crd webhook paths="./..." output:crd:artifacts:config=config/crd/bases
+
+# Generate all
+all-gen: generate manifests
+
+# Install CRDs to local cluster
+install-local: manifests
+	@echo "Installing CRDs to local cluster..."
+	kubectl apply -f config/crd/bases/
+
+# Build Docker image locally
+docker-local:
+	@echo "Building Docker image locally..."
+	docker build -t ml-job-operator:local .
+	@echo "Image built: ml-job-operator:local"
+
+# Setup kind cluster for local testing
+kind-setup:
+	@echo "Creating kind cluster..."
+	kind create cluster --name ml-job-operator
+	kubectl cluster-info --context kind-ml-job-operator
+	@echo "Installing fake GPU device plugin for testing..."
+	kubectl apply -f https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/main/nvidia-device-plugin.yml
+	@echo "Kind cluster ready!"
+
+# Deploy to local cluster
+deploy-local: docker-local
+	@echo "Loading image to kind..."
+	kind load docker-image ml-job-operator:local --name ml-job-operator
+	@echo "Deploying controller..."
+	kubectl apply -f config/crd/bases/
+	kubectl apply -f config/rbac/
+	kubectl apply -f config/manager/
+	@echo "Deployed to local cluster!"
+
+# Undeploy from local cluster
+undeploy-local:
+	@echo "Removing controller from local cluster..."
+	kubectl delete -f config/manager/ --ignore-not-found=true
+	kubectl delete -f config/rbac/ --ignore-not-found=true
+	kubectl delete -f config/crd/bases/ --ignore-not-found=true
+
+# Create example training job
+create-example: install-local
+	@echo "Creating example PyTorch training job..."
+	kubectl apply -f examples/pytorch-training-job.yaml
+	@echo "Example job created!"
+
+# Watch example job status
+watch-example:
+	@echo "Watching example job status..."
+	kubectl get mljobs -w
+
+# Clean build artifacts
+clean:
+	@echo "Cleaning build artifacts..."
+	rm -rf bin/
+	rm -f coverage.out coverage.html
+	@echo "Clean complete!"
+
+# Clean everything
+clean-all: clean undeploy-local
+	@echo "Cleaning all resources..."
+	kubectl delete mljobs --all --ignore-not-found=true
+	kind delete cluster --name ml-job-operator
+	@echo "All clean!"
+
+# Quick development loop
+dev: generate manifests build
+	@echo "Development build complete!"
+
+# Full local test
+full-test: clean dev test lint
+	@echo "Full test complete!"

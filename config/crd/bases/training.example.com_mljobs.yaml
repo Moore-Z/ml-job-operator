@@ -1,0 +1,269 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.19.0
+  name: mljobs.training.example.com
+spec:
+  group: training.example.com
+  names:
+    kind: MLJob
+    listKind: MLJobList
+    plural: mljobs
+    singular: mljob
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .spec.replicas
+      name: Replicas
+      type: integer
+    - jsonPath: .spec.gpuCount
+      name: GPUs
+      type: integer
+    - jsonPath: .status.active
+      name: Active
+      type: integer
+    - jsonPath: .spec.image
+      name: Image
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: MLJob is the Schema for the mljobs API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: MLJobSpec defines the desired state of MLJob
+            properties:
+              args:
+                description: Args to pass to the command
+                items:
+                  type: string
+                type: array
+              command:
+                description: Command to execute in the container (overrides ENTRYPOINT)
+                items:
+                  type: string
+                type: array
+              gpuCount:
+                default: 1
+                description: GpuCount is the number of GPUs per worker pod
+                format: int32
+                minimum: 0
+                type: integer
+              image:
+                description: Image is the Docker image for the training workload
+                type: string
+              pytorchConfig:
+                description: PyTorchConfig contains PyTorch DDP/FSDP specific configuration
+                properties:
+                  backend:
+                    default: nccl
+                    description: Backend for distributed communication (gloo, nccl,
+                      mpi)
+                    enum:
+                    - gloo
+                    - nccl
+                    - mpi
+                    type: string
+                  enableRdma:
+                    description: EnableRDMA for high-performance RDMA networking
+                    type: boolean
+                  masterPort:
+                    default: 29500
+                    description: MasterPort is the port for rank 0 process
+                    format: int32
+                    maximum: 65535
+                    minimum: 1024
+                    type: integer
+                type: object
+              replicas:
+                default: 1
+                description: Replicas is the number of distributed training workers
+                format: int32
+                minimum: 1
+                type: integer
+              resourceLimits:
+                description: ResourceLimits defines resource requests/limits per worker
+                properties:
+                  cpu:
+                    description: CPU request (e.g., "2", "2000m")
+                    type: string
+                  cpuLimit:
+                    description: CPULimit is the CPU limit
+                    type: string
+                  memory:
+                    description: Memory request (e.g., "4Gi", "8192Mi")
+                    type: string
+                  memoryLimit:
+                    description: MemoryLimit is the memory limit
+                    type: string
+                type: object
+              restartPolicy:
+                default: OnFailure
+                description: RestartPolicy defines the restart behavior for failed
+                  workers
+                enum:
+                - Never
+                - OnFailure
+                - Always
+                type: string
+              schedulingPolicy:
+                default: BestFit
+                description: SchedulingPolicy defines GPU scheduling strategy
+                enum:
+                - BestFit
+                - FirstFit
+                - Spread
+                type: string
+            required:
+            - image
+            type: object
+          status:
+            description: MLJobStatus defines the observed state of MLJob.
+            properties:
+              active:
+                description: Active is the number of actively running pods
+                format: int32
+                type: integer
+              completionTime:
+                description: CompletionTime is when the job completed
+                format: date-time
+                type: string
+              conditions:
+                description: Conditions track the job's state transitions
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              failed:
+                description: Failed is the number of pods which reached phase Failed
+                format: int32
+                type: integer
+              phase:
+                description: Phase represents the current lifecycle phase
+                enum:
+                - Pending
+                - Scheduling
+                - Running
+                - Succeeded
+                - Failed
+                type: string
+              startTime:
+                description: StartTime is when the job started running
+                format: date-time
+                type: string
+              succeeded:
+                description: Succeeded is the number of pods which reached phase Succeeded
+                format: int32
+                type: integer
+              workerStatuses:
+                description: WorkerStatuses tracks individual worker pod states
+                items:
+                  description: WorkerStatus tracks an individual worker's state
+                  properties:
+                    gpusAllocated:
+                      description: GPUsAllocated is the number of GPUs allocated to
+                        this worker
+                      format: int32
+                      type: integer
+                    nodeName:
+                      description: NodeName is the node the worker is scheduled on
+                      type: string
+                    phase:
+                      description: Phase is the worker's current phase
+                      type: string
+                    podName:
+                      description: PodName is the name of the worker pod
+                      type: string
+                    rank:
+                      description: Rank is the worker's rank in the distributed job
+                      format: int32
+                      type: integer
+                  required:
+                  - phase
+                  - podName
+                  - rank
+                  type: object
+                type: array
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

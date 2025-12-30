@@ -1,0 +1,12 @@
+apiVersion: training.example.com/v1alpha1
+kind: MLJob
+metadata:
+  labels:
+    app.kubernetes.io/name: mljob-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: mljob-sample
+spec:
+  #这是我们在 Go 代码里定义的字段
+  image: "pytorch/pytorch:1.13.0-cuda11.6-cudnn8-runtime"
+  replicas: 1
+  gpuCount: 1  # 试试改成 -1，看看会不会报错？

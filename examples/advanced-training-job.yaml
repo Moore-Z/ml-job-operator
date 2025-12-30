@@ -1,0 +1,157 @@
+apiVersion: training.example.com/v1alpha1
+kind: MLJob
+metadata:
+  name: advanced-gpu-training
+  namespace: ml-workloads
+  labels:
+    experiment: resnet-imagenet
+    team: ml-research
+spec:
+  # Distributed training with 8 workers
+  replicas: 8
+
+  # 4 GPUs per worker (32 GPUs total)
+  gpuCount: 4
+
+  # Container image with PyTorch and training code
+  image: nvcr.io/nvidia/pytorch:24.01-py3
+
+  # Best-fit bin-packing for optimal GPU utilization
+  schedulingPolicy: BestFit
+
+  # Restart on failure for fault tolerance
+  restartPolicy: OnFailure
+
+  # Training command using torch.distributed.run
+  command:
+    - "bash"
+    - "-c"
+  args:
+    - |
+      set -e
+      echo "==================================="
+      echo "Worker Information:"
+      echo "  RANK: $RANK"
+      echo "  WORLD_SIZE: $WORLD_SIZE"
+      echo "  MASTER_ADDR: $MASTER_ADDR"
+      echo "  MASTER_PORT: $MASTER_PORT"
+      echo "  POD_NAME: $POD_NAME"
+      echo "  NODE: $(hostname)"
+      echo "==================================="
+
+      # Wait for all workers to be ready
+      sleep 10
+
+      # Run distributed training
+      python -m torch.distributed.run \
+        --nproc_per_node=4 \
+        --nnodes=8 \
+        --node_rank=$RANK \
+        --master_addr=$MASTER_ADDR \
+        --master_port=$MASTER_PORT \
+        /workspace/train_resnet.py \
+          --model=resnet50 \
+          --dataset=imagenet \
+          --batch-size=256 \
+          --epochs=90 \
+          --lr=0.1 \
+          --momentum=0.9 \
+          --weight-decay=1e-4 \
+          --print-freq=100 \
+          --save-dir=/checkpoints \
+          --distributed
+
+  # PyTorch DDP configuration with NCCL and RDMA
+  pytorchConfig:
+    # NCCL backend for GPU-to-GPU communication
+    backend: nccl
+
+    # Master communication port
+    masterPort: 29500
+
+    # Enable RDMA for high-bandwidth networking
+    enableRdma: true
+
+  # Resource requests and limits per worker
+  resourceLimits:
+    # CPU: Allocate 8 cores per GPU (32 cores total)
+    cpu: "32"
+
+    # Memory: Allocate 16GB per GPU (64GB total)
+    memory: "64Gi"
+
+    # CPU limit: Allow burst to 64 cores
+    cpuLimit: "64"
+
+    # Memory limit: Allow burst to 128GB
+    memoryLimit: "128Gi"
+
+---
+# Namespace for ML workloads
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ml-workloads
+
+---
+# Example ConfigMap with training configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: training-config
+  namespace: ml-workloads
+data:
+  model_config.yaml: |
+    model:
+      architecture: resnet50
+      num_classes: 1000
+      pretrained: false
+
+    training:
+      batch_size: 256
+      epochs: 90
+      learning_rate: 0.1
+      optimizer: sgd
+      momentum: 0.9
+      weight_decay: 0.0001
+      lr_schedule: step
+      lr_steps: [30, 60, 80]
+      lr_gamma: 0.1
+
+    distributed:
+      backend: nccl
+      bucket_cap_mb: 25
+      gradient_as_bucket_view: true
+
+  dataset_config.yaml: |
+    dataset:
+      name: imagenet
+      root: /datasets/imagenet
+      train_split: train
+      val_split: val
+
+    augmentation:
+      random_crop: 224
+      random_horizontal_flip: true
+      normalize_mean: [0.485, 0.456, 0.406]
+      normalize_std: [0.229, 0.224, 0.225]
+
+    dataloader:
+      num_workers: 8
+      pin_memory: true
+      persistent_workers: true
+
+---
+# Example PersistentVolumeClaim for checkpoints
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: training-checkpoints
+  namespace: ml-workloads
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: nfs-storage

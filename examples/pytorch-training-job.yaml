@@ -1,0 +1,44 @@
+apiVersion: training.example.com/v1alpha1
+kind: MLJob
+metadata:
+  name: pytorch-distributed-training
+  namespace: default
+spec:
+  # Number of distributed training workers
+  replicas: 4
+
+  # Number of GPUs per worker
+  gpuCount: 2
+
+  # Training container image
+  image: pytorch/pytorch:2.0.0-cuda11.7-cudnn8-runtime
+
+  # GPU scheduling strategy (BestFit, FirstFit, Spread)
+  schedulingPolicy: BestFit
+
+  # Restart policy for failed pods
+  restartPolicy: OnFailure
+
+  # Command to run distributed training
+  command:
+    - "python"
+  args:
+    - "-m"
+    - "torch.distributed.run"
+    - "--nproc_per_node=2"
+    - "/workspace/train.py"
+    - "--epochs=100"
+    - "--batch-size=64"
+
+  # PyTorch DDP configuration
+  pytorchConfig:
+    backend: nccl
+    masterPort: 29500
+    enableRdma: false
+
+  # Resource limits per worker
+  resourceLimits:
+    cpu: "8"
+    memory: "32Gi"
+    cpuLimit: "16"
+    memoryLimit: "64Gi"
